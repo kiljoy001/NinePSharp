@@ -59,13 +59,15 @@ module Validation =
         else
             Ok ()
 
-    let private validateStat fieldName (stat: Stat) : Result<unit, string> =
+    // The names are joined, not interpolated: an interpolated string compiles to branches of its
+    // own on newer F# compilers, which coverage then counts as this function's.
+    let private validateStat (fieldName: string) (stat: Stat) : Result<unit, string> =
         validateStrings
-            [ $"{fieldName}.name", stat.Name
-              $"{fieldName}.uid", stat.Uid
-              $"{fieldName}.gid", stat.Gid
-              $"{fieldName}.muid", stat.Muid ]
-        |> andThen (fun () -> validateOptionalString $"{fieldName}.extension" stat.Extension)
+            [ fieldName + ".name", stat.Name
+              fieldName + ".uid", stat.Uid
+              fieldName + ".gid", stat.Gid
+              fieldName + ".muid", stat.Muid ]
+        |> andThen (fun () -> validateOptionalString (fieldName + ".extension") stat.Extension)
 
     let private validateTversion (t: Tversion) : Result<unit, string> =
         validateMSize t.MSize
