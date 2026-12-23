@@ -18,6 +18,12 @@ public enum MountFlags
     /// <summary>Permit creation in this union member.</summary>
     Create = 4,
 
+    /// <summary>
+    /// Inferno's MREADONLY: nothing reached through this member opens for writing, truncation or
+    /// removal on close, is removed, or has its stat changed, and it is never a creation target.
+    /// </summary>
+    ReadOnly = 8,
+
     /// <summary>Permit a transport-specific data cache.</summary>
     Cache = 16,
 }

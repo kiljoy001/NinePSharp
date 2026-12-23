@@ -70,11 +70,12 @@ public sealed class Plan9FileSyscalls
             union = mounts.RetainDirectoryHead(mountedOn.Identity);
             if (head is not null)
             {
-                result.Channel.ReplaceCurrent(new ChannelFrame(frame.Name, head.Mounts[0].Target, mountedOn, head.Mounts));
+                result.Channel.ReplaceCurrent(ChannelFrame.Crossed(frame.Name, mountedOn, head.Mounts));
             }
         }
 
         request.ValidateResource(result.Channel.Current);
+        RefuseReadOnly(result.Channel, request.ProviderMode);
 
         // Allocate both identities before opening: even a failing context factory
         // cannot strand a provider handle which has already been returned.
@@ -119,7 +120,7 @@ public sealed class Plan9FileSyscalls
         ResourceOperationContext closeContext = contextFactory();
         ResourceOpenHandle opened = await CreateOrTruncateAsync(parent.Channel, names[^1], request, open, cancellationToken);
         NamespaceChannel createdChannel = parent.Channel.Clone();
-        createdChannel.Push(new ChannelFrame(names[^1], opened.Resource));
+        createdChannel.Push(new ChannelFrame(names[^1], opened.Resource, ReadOnly: parent.Channel.ReadOnly));
         return await PublishAsync(opened, open.CloseOnExec, closeContext, createdChannel);
     }
 
@@ -141,7 +142,7 @@ public sealed class Plan9FileSyscalls
         MountHead? head = mounts.Find(mountedOn.Identity);
         if (head is not null)
         {
-            result.Channel.ReplaceCurrent(new ChannelFrame(frame.Name, head.Mounts[0].Target, mountedOn, head.Mounts));
+            result.Channel.ReplaceCurrent(ChannelFrame.Crossed(frame.Name, mountedOn, head.Mounts));
         }
 
         if ((path.EndsWith('/') || path.EndsWith("/.", StringComparison.Ordinal)) && !result.Channel.Current.IsDirectory)
@@ -190,7 +191,7 @@ public sealed class Plan9FileSyscalls
         MountHead? head = mounts.Find(mountedOn.Identity);
         if (head is not null)
         {
-            result.Channel.ReplaceCurrent(new ChannelFrame(frame.Name, head.Mounts[0].Target, mountedOn, head.Mounts));
+            result.Channel.ReplaceCurrent(ChannelFrame.Crossed(frame.Name, mountedOn, head.Mounts));
         }
 
         if ((path.EndsWith('/') || path.EndsWith("/.", StringComparison.Ordinal)) && !result.Channel.Current.IsDirectory)
@@ -199,6 +200,7 @@ public sealed class Plan9FileSyscalls
         }
 
         RejectMountPointRename(result.Channel.CurrentFrame.MountedFrom is not null, owned);
+        RefuseReadOnly(result.Channel);
         cancellationToken.ThrowIfCancellationRequested();
         ResourceOperationContext context = contextFactory();
         return await RequireFileStats().WStatAsync(result.Channel.Current, owned, context, CancellationToken.None);
@@ -339,6 +341,23 @@ public sealed class Plan9FileSyscalls
         }
     }
 
+    // namec's Aopen and kwstat's checkwritable: what was reached through a read-only mount opens
+    // only in a mode that changes nothing, and has no stat changed. A mode changes the file when it
+    // writes, truncates, or removes on close, as Inferno's mutatingmode says.
+    private static void RefuseReadOnly(NamespaceChannel channel, byte? mode = null)
+    {
+        if (!channel.ReadOnly)
+        {
+            return;
+        }
+
+        byte access = (byte)((mode ?? NinePConstants.OWRITE) & 3);
+        if (mode is null || access is NinePConstants.OWRITE or NinePConstants.ORDWR || (mode & (NinePConstants.OTRUNC | NinePConstants.ORCLOSE)) != 0)
+        {
+            throw new NamespaceException(NamespaceError.ReadOnlyMount, "The resource was reached through a read-only mount.");
+        }
+    }
+
     private static void ValidateAccess(ResourceOpenHandle handle, bool write)
     {
         if (handle.Resource.IsDirectory && write)
@@ -400,6 +419,7 @@ public sealed class Plan9FileSyscalls
     {
         var truncate = new Plan9OpenRequest((byte)(request.ProviderMode | NinePConstants.OTRUNC));
         truncate.ValidateResource(channel.Current);
+        RefuseReadOnly(channel, truncate.ProviderMode);
         return dataPlane.OpenAsync(channel, truncate.ProviderMode, contextFactory(), cancellationToken);
     }
 

@@ -143,6 +143,20 @@ public sealed class VProcess
         }
     }
 
+    /// <summary>
+    /// Changes the namespace root, as Inferno's pctl(NEWNS) makes the current directory the root of
+    /// a new namespace; the current directory is left as it is.
+    /// </summary>
+    public void ChangeRoot(NamespaceChannel channel)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        lock (gate)
+        {
+            EnsureAlive();
+            root = channel.Clone();
+        }
+    }
+
     internal DescriptorLease AcquireDescriptor(int descriptor)
         => AcquireDescriptor(descriptor, out _);
 

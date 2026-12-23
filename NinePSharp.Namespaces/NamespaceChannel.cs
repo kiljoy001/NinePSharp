@@ -25,6 +25,9 @@ public sealed class NamespaceChannel
     /// <summary>Gets an immutable view of the navigation history.</summary>
     public IReadOnlyList<ChannelFrame> Frames => frames.ToArray();
 
+    /// <summary>Gets a value indicating whether the current location was reached through a read-only mount.</summary>
+    public bool ReadOnly => frames[^1].ReadOnly;
+
     internal ChannelFrame CurrentFrame => frames[^1];
 
     /// <summary>Restores a channel from persisted traversal frames.</summary>

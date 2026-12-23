@@ -50,4 +50,7 @@ public enum NamespaceError
 
     /// <summary>Exclusive creation found an existing namespace entry.</summary>
     ResourceAlreadyExists,
+
+    /// <summary>The resource was reached through a read-only mount and cannot be changed.</summary>
+    ReadOnlyMount,
 }

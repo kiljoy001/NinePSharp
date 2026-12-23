@@ -133,6 +133,7 @@ public sealed partial class MountTable
                 "The cache flag is valid only for service mounts.");
         }
 
+        flags = BindFlags(source, flags);
         ChannelFrame frame = source.Frames[^1];
         IReadOnlyList<MountBinding>? sourceMounts = frame.MountedFrom is null
             ? frame.Union
@@ -159,7 +160,7 @@ public sealed partial class MountTable
     public ResourceHandle SelectCreateTarget(ResourceIdentity identity)
     {
         MountHead? head = Find(identity);
-        MountBinding? target = head?.Mounts.FirstOrDefault(binding => (binding.Flags & MountFlags.Create) != 0);
+        MountBinding? target = head?.Mounts.FirstOrDefault(binding => binding.Flags.Creates());
         return target?.Target ?? throw new NamespaceException(
             NamespaceError.CreateNotPermitted,
             "No member of the mounted union permits creation.");
@@ -260,7 +261,8 @@ public sealed partial class MountTable
             {
                 foreach (MountBinding source in sourceMounts.Skip(1))
                 {
-                    newMounts.Add(NewBinding(source.Target, copiedOrder, source.Spec));
+                    // A union copied keeps each member read-only that was, and makes all read-only when the bind is.
+                    newMounts.Add(NewBinding(source.Target, copiedOrder | ((flags | source.Flags) & MountFlags.ReadOnly), source.Spec));
                 }
             }
 
@@ -294,12 +296,31 @@ public sealed partial class MountTable
         }
     }
 
-    private static void ValidateMount(ResourceHandle target, ResourceHandle mountedOn, MountFlags flags)
+    // bindmount: the flags checked as given, and what is reached through a read-only mount bound
+    // read-only, and so never creating.
+    private static MountFlags BindFlags(NamespaceChannel source, MountFlags flags)
+    {
+        ValidateFlags(flags);
+        return source.ReadOnly ? (flags & ~MountFlags.Create) | MountFlags.ReadOnly : flags;
+    }
+
+    // bindmount's Ebadarg: an unknown flag, both orders, or a member both creating and read-only.
+    private static void ValidateFlags(MountFlags flags)
     {
         if ((flags & ~MountFlagsExtensions.All) != 0 || flags.Order() == MountFlagsExtensions.OrderMask)
         {
             throw new NamespaceException(NamespaceError.InvalidMountFlags, "The mount ordering flags are invalid.");
         }
+
+        if ((flags & (MountFlags.Create | MountFlags.ReadOnly)) == (MountFlags.Create | MountFlags.ReadOnly))
+        {
+            throw new NamespaceException(NamespaceError.InvalidMountFlags, "A mount cannot both permit creation and be read-only.");
+        }
+    }
+
+    private static void ValidateMount(ResourceHandle target, ResourceHandle mountedOn, MountFlags flags)
+    {
+        ValidateFlags(flags);
 
         if (target.IsDirectory != mountedOn.IsDirectory)
         {

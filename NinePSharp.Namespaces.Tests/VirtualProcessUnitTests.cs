@@ -93,6 +93,30 @@ public sealed class VirtualProcessUnitTests
         Assert.Throws<ArgumentNullException>(() => process.ChangeDirectory(null!));
     }
 
+    [Fact]
+    public void ChangeRootClonesTheChannelLeavesTheDirectoryAndRejectsNull()
+    {
+        NamespaceChannel root = Root();
+        var process = new VProcess(1, null, new VProcessGroup(1), root, root);
+        NamespaceChannel newRoot = NamespaceChannel.Restore(new[] { new ChannelFrame("/", Directory("child", 2)) });
+
+        process.ChangeRoot(newRoot);
+
+        Assert.NotSame(newRoot, process.Root);
+        Assert.Equal(new ResourceIdentity("test", "child", 2), process.Root.Frames[^1].Handle.Identity);
+        Assert.Equal(new ResourceIdentity("test", "root", 1), process.CurrentDirectory.Frames[^1].Handle.Identity);
+        Assert.Throws<ArgumentNullException>(() => process.ChangeRoot(null!));
+    }
+
+    [Fact]
+    public void ChangeRootOfATerminatedProcessIsRefused()
+    {
+        var table = new VProcessTable();
+        VProcess process = table.CreateInitial(Root());
+        table.Terminate(process.Id);
+        Assert.Equal(NamespaceError.NamespaceClosed, Assert.Throws<NamespaceException>(() => process.ChangeRoot(Root())).Error);
+    }
+
     private static NamespaceChannel Root()
         => NamespaceChannel.Restore(new[] { new ChannelFrame("/", Directory("root", 1)) });
 

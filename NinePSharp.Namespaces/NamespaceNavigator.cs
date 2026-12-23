@@ -80,12 +80,14 @@ public sealed class NamespaceNavigator
         IReadOnlyList<MountBinding>? union = ResolveMounts(frame);
         if (union is null)
         {
-            return frame.Handle;
+            return frame.ReadOnly
+                ? throw new NamespaceException(NamespaceError.ReadOnlyMount, "The directory was reached through a read-only mount.")
+                : frame.Handle;
         }
 
         // Use the resolved union consistently; a second mount-table lookup could
         // select from a different snapshot after a concurrent namespace change.
-        return union.FirstOrDefault(binding => (binding.Flags & MountFlags.Create) != 0)?.Target
+        return union.FirstOrDefault(binding => binding.Flags.Creates())?.Target
             ?? throw new NamespaceException(
                 NamespaceError.CreateNotPermitted,
                 "No member of the mounted union permits creation.");
@@ -101,7 +103,7 @@ public sealed class NamespaceNavigator
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(created);
         NamespaceChannel channel = parent.Clone();
-        channel.Push(new ChannelFrame(name, created));
+        channel.Push(new ChannelFrame(name, created, ReadOnly: parent.ReadOnly));
 
         // chan.c:Acreate returns the newly created channel directly. Re-entering
         // mount resolution here could redirect it or lose an owned handle on exit.
@@ -144,13 +146,13 @@ public sealed class NamespaceNavigator
                 continue;
             }
 
-            ResourceHandle? child = await WalkUnionAsync(channel.CurrentFrame, name, cancellationToken);
+            (ResourceHandle? child, bool readOnly) = await WalkUnionAsync(channel.CurrentFrame, name, cancellationToken);
             if (child is null)
             {
                 break;
             }
 
-            channel.Push(new ChannelFrame(name, child));
+            channel.Push(new ChannelFrame(name, child, ReadOnly: readOnly));
             if (crossFinalMount || qids.Count < names.Count - 1)
             {
                 CrossMount(channel);
@@ -162,7 +164,10 @@ public sealed class NamespaceNavigator
         return new NamespaceWalkResult(channel, qids);
     }
 
-    private async ValueTask<ResourceHandle?> WalkUnionAsync(
+    // The child, and whether it is read-only: a child walked to in a union member has that
+    // member's flag, as Inferno's walk takes the flags of the member it found the name in; one
+    // walked to outside any union keeps its parent's.
+    private async ValueTask<(ResourceHandle? Child, bool ReadOnly)> WalkUnionAsync(
         ChannelFrame frame,
         string name,
         CancellationToken cancellationToken)
@@ -170,7 +175,7 @@ public sealed class NamespaceNavigator
         IReadOnlyList<MountBinding>? union = ResolveMounts(frame);
         if (union is null)
         {
-            return await resources.WalkAsync(frame.Handle, name, cancellationToken);
+            return (await resources.WalkAsync(frame.Handle, name, cancellationToken), frame.ReadOnly);
         }
 
         foreach (MountBinding binding in union)
@@ -178,11 +183,11 @@ public sealed class NamespaceNavigator
             ResourceHandle? result = await resources.WalkAsync(binding.Target, name, cancellationToken);
             if (result is not null)
             {
-                return result;
+                return (result, binding.Flags.IsReadOnly());
             }
         }
 
-        return null;
+        return (null, frame.ReadOnly);
     }
 
     private void CrossMount(NamespaceChannel channel)
@@ -194,7 +199,7 @@ public sealed class NamespaceNavigator
             return;
         }
 
-        channel.ReplaceCurrent(new ChannelFrame(frame.Name, head.Mounts[0].Target, frame.Handle, head.Mounts));
+        channel.ReplaceCurrent(ChannelFrame.Crossed(frame.Name, frame.Handle, head.Mounts));
     }
 
     private ResourceDirectoryEntry ApplyMountedStat(ResourceDirectoryEntry entry)

@@ -17,7 +17,8 @@ public sealed class MountTableUnitTests
         Assert.Throws<ArgumentNullException>(() => table.Mount((NamespaceChannel)null!, directory));
         Assert.Throws<ArgumentNullException>(() => table.Mount(Channel(directory), null!));
         AssertError(NamespaceError.InvalidMountFlags, () => table.Mount(directory, directory, MountFlags.Before | MountFlags.After));
-        AssertError(NamespaceError.InvalidMountFlags, () => table.Mount(directory, directory, (MountFlags)8));
+        AssertError(NamespaceError.InvalidMountFlags, () => table.Mount(directory, directory, (MountFlags)32));
+        AssertError(NamespaceError.InvalidMountFlags, () => table.Mount(directory, directory, MountFlags.Create | MountFlags.ReadOnly));
         AssertError(NamespaceError.MountTypeMismatch, () => table.Mount(file, directory));
         AssertError(NamespaceError.UnionRequiresDirectory, () => table.Mount(file, file, MountFlags.Before));
         AssertError(NamespaceError.MountTargetMustBeDirectory, () => table.Mount(directory, file));

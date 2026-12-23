@@ -41,6 +41,7 @@ public sealed partial class MountTable
             throw new NamespaceException(NamespaceError.InvalidMountFlags, "The cache flag is valid only for service mounts.");
         }
 
+        flags = BindFlags(source, flags);
         ChannelFrame frame = source.CurrentFrame;
         IReadOnlyList<MountBinding>? sourceMounts = frame.MountedFrom is null
             ? frame.Union : Find(frame.MountedFrom.Identity)?.Mounts;
